@@ -14,13 +14,13 @@ using System.Windows.Forms;
 
 namespace FanWidget
 {
-    // ---------- מתי העומס נחשב "נמשך" ----------
+    // ---------- When does load count as sustained? ----------
     public class LoadGate
     {
         public double StartAt = 20; double ema = -1, above, below;
         public bool Active; public double Smooth { get { return Math.Max(0, ema); } }
         public double ActiveSeconds; public void Reset() { ema = -1; above = below = 0; Active = false; }
-        // מחזיר true ברגע שהעומס מתחיל
+        // Returns true at the moment sustained load begins
         public bool Add(double cpu, double dt)
         {
             ema = ema < 0 ? cpu : ema + (cpu - ema) * Math.Min(1, dt / 8.0);

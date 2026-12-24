@@ -1,5 +1,5 @@
 ﻿using System.Reflection;
 
-[assembly: AssemblyTitle("FanWidget - מד המאוורר")]
-[assembly: AssemblyProduct("FanWidget - מד המאוורר")]
-[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyTitle("FanWidget")]
+[assembly: AssemblyProduct("FanWidget")]
+[assembly: AssemblyVersion("3.4.0.0")]

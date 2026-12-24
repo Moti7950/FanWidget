@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 namespace FanWidget
 {
-    // ---------- הווידג'ט ----------
+    // ---------- The widget ----------
     class Widget : Form
     {
         enum Mode { Tab, Dropping, Shown, Rising }
@@ -25,17 +25,18 @@ namespace FanWidget
         volatile Sample last; volatile bool stop, paused, testing; readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly Dictionary<string, double> avg = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, string> paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        View view = new View { Title = "מתחיל למדוד", Reason = "עוד רגע יהיו נתונים." }; Bitmap card; Mode mode = Mode.Tab;
-        double phase, open, angle, prevT, holdUntil; bool wantOpen, sticky, hover, pending, moved, muted; int cx; Point down; int downCx;
-        DateTime lastAt = DateTime.UtcNow; bool notify = true; int sens = 20, same; string lastWho; Level iconLevel = (Level)(-1);
+        View view = new View(); Bitmap card; Mode mode = Mode.Tab;
+        double temp = double.NaN, phase, open, angle, prevT, holdUntil; bool wantOpen, sticky, hover, pending, moved, muted; int cx; Point down; int downCx;
+        DateTime lastAt = DateTime.UtcNow; bool notify = true; int sens = 20, same; string lastWho, lang = ""; Level iconLevel = (Level)(-1);
         ContextMenuStrip menu; ToolStripMenuItem mNotify, mStart, mPause; ToolStripMenuItem[] mSens; const string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run", RunName = "FanWidget";
 
         public Widget(ISource src, bool isDemo)
         {
             source = src; demo = isDemo; using (var g = CreateGraphics()) S = g.DpiX / 96f; paint = new Painter(S);
-            Text = "FanWidget - מד המאוורר"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; Cursor = Cursors.Hand;
+            Text = L.T("FanWidget - מד המאוורר", "FanWidget"); FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; Cursor = Cursors.Hand;
             cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FanWidget", "settings2.txt");
-            var a = Area; cx = a.Left + a.Width / 2; LoadCfg(); gate.StartAt = sens; BuildMenu();
+            var a = Area; cx = a.Left + a.Width / 2; LoadCfg(); L.Use(lang); view = new View { Title = L.T("מתחיל למדוד", "Starting up"), Reason = L.T("עוד רגע יהיו נתונים.", "Data will appear in a moment.") }; gate.StartAt = sens; BuildMenu();
+            tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Peek(8); }; SetIcon(); tray.Visible = true;
             ui.Interval = 2000; ui.Tick += delegate { Step(); }; anim.Interval = 15; anim.Tick += delegate { Animate(); };
             if (!demo) ThreadPool.QueueUserWorkItem(delegate { Judge.FindAntivirus(); });
             new Thread(Sampler) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start(); ui.Start();
@@ -47,7 +48,7 @@ namespace FanWidget
 
         void Sampler() { while (!stop) { if (paused) { wake.WaitOne(); continue; } try { last = source.Read(); } catch { } wake.WaitOne(2000); } }
 
-        // ---- מדידה ----
+        // ---- Measuring ----
         void Step()
         {
             if (paused) return; Quiet(); var s = last; if (s == null) return; last = null;
@@ -56,34 +57,40 @@ namespace FanWidget
             var names = new HashSet<string>(avg.Keys, StringComparer.OrdinalIgnoreCase); var cur = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             foreach (var l in s.Top) { cur[l.Name] = l.Cpu; names.Add(l.Name); if (l.Path != null || !paths.ContainsKey(l.Name)) paths[l.Name] = l.Path; }
             foreach (var n in names) { double c, o; cur.TryGetValue(n, out c); avg.TryGetValue(n, out o); double z = avg.ContainsKey(n) ? o + (c - o) * Math.Min(1, dt / 8) : c; if (z < 0.1) avg.Remove(n); else avg[n] = z; }
-            var v = new View(); var top = Ranked(); Level was = view.Level; string who = null;
+            temp = s.Temp; Level was = view.Level; string who = Compose();
+            if (sticky && view.Level != Level.Suspicious) { sticky = false; holdUntil = clock.Elapsed.TotalSeconds + 4; }
+            if (card != null && mode != Mode.Tab) Rebuild(); if (mode == Mode.Tab && was != view.Level) DrawTab(); SetIcon();
+            if (who == lastWho) same++; else { lastWho = who; same = 1; }
+            // Also during ongoing load: alert if a different program becomes the main cause
+            if (who != null && view.Level != Level.Checking && (pending || same >= 3 || view.Level == Level.Suspicious) && Alert(who)) pending = false;
+        }
+        // Builds the card from the current measurements, in the current language
+        string Compose()
+        {
+            var v = new View(); var top = Ranked(); string who = null;
             foreach (var kv in top) { var d = Rule(kv.Key); v.Rows.Add(new Row { Name = d.Label, Cpu = kv.Value, Level = d.Level }); }
-            v.Pills.Add("מעבד " + Math.Round(gate.Smooth) + "%"); if (!double.IsNaN(s.Temp)) v.Pills.Add("חום " + Math.Round(s.Temp) + "°");
-            if (!gate.Active) { pending = false; v.Level = Level.Calm; v.Title = "המחשב רגוע"; v.Reason = "אין עומס מיוחד. אם המאוורר עדיין עובד, הוא כנראה מקרר אחרי עומס קודם."; }
-            else if (top.Count == 0) { v.Level = Level.Checking; v.Title = "יש עומס"; v.Reason = "מחפש מי גורם לו..."; }
+            v.Pills.Add(L.T("מעבד ", "CPU ") + Math.Round(gate.Smooth) + "%"); if (!double.IsNaN(temp)) v.Pills.Add(L.T("חום ", "Temp ") + Math.Round(temp) + "°");
+            if (!gate.Active) { pending = false; v.Level = Level.Calm; v.Title = L.T("המחשב רגוע", "Your PC is calm"); v.Reason = L.T("אין עומס מיוחד. אם המאוורר עדיין עובד, הוא כנראה מקרר אחרי עומס קודם.", "No unusual load. If the fan is still running, it is probably cooling down after earlier load."); }
+            else if (top.Count == 0) { v.Level = Level.Checking; v.Title = L.T("יש עומס", "CPU is busy"); v.Reason = L.T("מחפש מי גורם לו...", "Looking for the cause..."); }
             else
             {
                 who = top[0].Key; var d = Rule(who); v.Level = d.Level; v.Title = d.Label; v.Reason = d.Reason;
                 if (top[0].Value < gate.Smooth * 0.35 && d.Level != Level.Suspicious)
                 {
                     v.Level = Level.Unsure; foreach (var r in v.Rows) if (r.Level == Level.Suspicious && r.Cpu > 1) v.Level = Level.Suspicious;
-                    v.Title = "כמה תוכנות יחד"; v.Reason = "אין גורם אחד לעומס. לחץ כדי לראות את הרשימה.";
+                    v.Title = L.T("כמה תוכנות יחד", "Several programs"); v.Reason = L.T("אין גורם אחד לעומס. לחץ כדי לראות את הרשימה.", "There is no single cause. Click to see the list.");
                 }
-                int min = (int)(gate.ActiveSeconds / 60); if (min >= 1) v.Pills.Add(min + " דק׳");
+                int min = (int)(gate.ActiveSeconds / 60); if (min >= 1) v.Pills.Add(min + L.T(" דק׳", " min"));
             }
-            if (sticky && v.Level != Level.Suspicious) { sticky = false; holdUntil = clock.Elapsed.TotalSeconds + 4; }
-            view = v; if (card != null && mode != Mode.Tab) Rebuild(); if (mode == Mode.Tab && was != v.Level) DrawTab(); SetIcon();
-            if (who == lastWho) same++; else { lastWho = who; same = 1; }
-            // גם כשהעומס כבר נמשך: אם תוכנה אחרת הפכה לגורם העיקרי, מתריעים עליה
-            if (who != null && v.Level != Level.Checking && (pending || same >= 3 || v.Level == Level.Suspicious) && Alert(who)) pending = false;
+            view = v; return who;
         }
-        Verdict Rule(string n) { if (n.Equals("FanWidget.exe", StringComparison.OrdinalIgnoreCase)) return new Verdict { Level = Level.Expected, Label = testing ? "בדיקת עומס" : "מד המאוורר", Reason = testing ? "אתה הפעלת אותה. היא נעצרת לבד אחרי 30 שניות." : "התוכנה הזו עצמה." }; string p; paths.TryGetValue(n, out p); return Judge.Decide(n, p, demo ? new Sig(SigState.Valid, n == "ekrn.exe" ? "ESET" : "Google") : Signatures.Get(p), demo ? "C:\\Windows" : win); }
+        Verdict Rule(string n) { if (n.Equals("FanWidget.exe", StringComparison.OrdinalIgnoreCase)) return new Verdict { Level = Level.Expected, Label = testing ? L.T("בדיקת עומס", "Load test") : L.T("מד המאוורר", "FanWidget"), Reason = testing ? L.T("אתה הפעלת אותה. היא נעצרת לבד אחרי 30 שניות.", "You started it. It stops by itself after 30 seconds.") : L.T("התוכנה הזו עצמה.", "This program itself.") }; string p; paths.TryGetValue(n, out p); return Judge.Decide(n, p, demo ? new Sig(SigState.Valid, n == "ekrn.exe" ? "ESET" : "Google") : Signatures.Get(p), demo ? "C:\\Windows" : win); }
         List<KeyValuePair<string, double>> Ranked()
         {
             var l = new List<KeyValuePair<string, double>>(avg); l.RemoveAll(x => x.Value < 0.5); l.Sort((a, b) => b.Value.CompareTo(a.Value)); if (l.Count > 5) l.RemoveRange(5, l.Count - 5); return l;
         }
 
-        // בזמן סרט, משחק או מצגת במסך מלא הווידג'ט נעלם לגמרי
+        // The widget hides completely during a full-screen film, game or presentation
         void Quiet()
         {
             bool full = false; try { full = Native.FullScreen(Handle); } catch { }
@@ -95,7 +102,7 @@ namespace FanWidget
             if (muted) return false; told[who] = DateTime.UtcNow; holdUntil = clock.Elapsed.TotalSeconds + 9; Drop(view.Level == Level.Suspicious); return true;
         }
 
-        // עומס אמיתי ל-30 שניות, על כשני שלישים מהמעבד, ונעצר לבד
+        // Real load for 30 seconds on about two thirds of the CPU, stops by itself
         void LoadTest()
         {
             if (testing) return; testing = true; if (paused) Pause(false); told.Clear(); avg.Clear(); gate.Reset(); lastWho = null; var until = DateTime.UtcNow.AddSeconds(30); int n = Math.Max(1, Environment.ProcessorCount * 2 / 3), left = n;
@@ -103,13 +110,21 @@ namespace FanWidget
         }
         void Pause(bool on)
         {
-            paused = on; last = null; mPause.Text = on ? "המשך לעבוד" : "עצור זמנית"; avg.Clear(); gate.Reset(); pending = false; sticky = false;
-            view = on ? new View { Level = Level.Paused, Title = "המעקב נעצר", Reason = "הווידג׳ט לא מודד ולא מתריע עכשיו. לחיצה ימנית ו\"המשך לעבוד\" תפעיל אותו שוב." } : new View { Title = "ממשיך למדוד", Reason = "עוד רגע יהיו נתונים." };
+            paused = on; last = null; mPause.Text = on ? L.T("המשך לעבוד", "Resume") : L.T("עצור זמנית", "Pause"); avg.Clear(); gate.Reset(); pending = false; sticky = false;
+            view = on ? PausedView() : new View { Title = L.T("ממשיך למדוד", "Measuring again"), Reason = L.T("עוד רגע יהיו נתונים.", "Data will appear in a moment.") };
             SetIcon(); if (mode != Mode.Tab) Rebuild(); else DrawTab(); lastAt = DateTime.UtcNow; if (!on) wake.Set(); Peek(4);
+        }
+        static View PausedView() { return new View { Level = Level.Paused, Title = L.T("המעקב נעצר", "Monitoring paused"), Reason = L.T("הווידג׳ט לא מודד ולא מתריע עכשיו. לחיצה ימנית ו\"המשך לעבוד\" תפעיל אותו שוב.", "FanWidget is not measuring or alerting now. Right-click and choose \"Resume\" to turn it back on.") }; }
+        // "" follows the Windows display language, "he" and "en" override it
+        void SetLang(string l)
+        {
+            lang = l; L.Use(l); SaveCfg(); if (paused) view = PausedView(); else Compose();
+            // The click came from the old menu, so replace it only after the click is done
+            BeginInvoke((Action)delegate { var old = menu; BuildMenu(); old.Dispose(); iconLevel = (Level)(-1); SetIcon(); if (mode != Mode.Tab) Rebuild(); Peek(6); });
         }
         public void Peek(double sec) { if (muted) return; holdUntil = clock.Elapsed.TotalSeconds + sec; Drop(false); }
 
-        // ---- תנועה ----
+        // ---- Motion ----
         void Drop(bool keep)
         {
             sticky = keep; if (mode == Mode.Shown || mode == Mode.Dropping) return; if (mode == Mode.Tab) { open = 0; wantOpen = false; phase = 0; } else phase = 0.62;
@@ -128,7 +143,7 @@ namespace FanWidget
             double speed = view.Level == Level.Paused ? 0 : view.Level == Level.Calm ? 140 : 380 + 4 * gate.Smooth; angle = (angle + speed * dt) % 360;
             using (var f = paint.Frame(card, angle, speed * 0.03, view.Level, fan, body)) Put(f);
         }
-        // נפילה עם שתי קפיצות קטנות בסוף
+        // A fall with two small bounces at the end
         static double Bounce(double t)
         {
             if (t >= 1) return 1; const double n = 7.5625, d = 2.75; double v = t < 1 / d ? n * t * t : t < 2 / d ? n * (t -= 1.5 / d) * t + .75 : t < 2.5 / d ? n * (t -= 2.25 / d) * t + .9375 : n * (t -= 2.625 / d) * t + .984375;
@@ -141,7 +156,7 @@ namespace FanWidget
         }
         void DrawTab() { if (muted || mode != Mode.Tab) return; using (var b = paint.Tab(view.Level, hover)) Put(b); }
 
-        // ---- עכבר ----
+        // ---- Mouse ----
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; DrawTab(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; DrawTab(); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); down = Cursor.Position; downCx = cx; moved = false; }
@@ -158,25 +173,27 @@ namespace FanWidget
             float y = e.Y / S; if (y > Height / S - Painter.Pad - 32 || y < Painter.FanY + Painter.FanR) Rise(); else { wantOpen = !wantOpen; sticky = false; holdUntil = clock.Elapsed.TotalSeconds + 5; }
         }
 
-        // ---- מגש, תפריט והגדרות ----
+        // ---- Tray, menu and settings ----
         ToolStripMenuItem Item(string t, Action a) { var m = new ToolStripMenuItem(t); m.Click += delegate { a(); }; return m; }
         void BuildMenu()
         {
-            menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = new Font("Segoe UI", 10f), ShowImageMargin = true };
-            mPause = Item("עצור זמנית", delegate { Pause(!paused); });
-            mNotify = Item("לרדת לבד כשיש עומס", delegate { notify = !notify; mNotify.Checked = notify; SaveCfg(); }); mNotify.Checked = notify;
-            mStart = Item("הפעל עם Windows", ToggleStart); mStart.Checked = StartOn();
-            int[] v = { 35, 20, 12 }; string[] t = { "רק עומס גבוה", "רגיל", "גם עומס קל" }; mSens = new ToolStripMenuItem[3]; var when = new ToolStripMenuItem("מתי להתריע");
+            menu = new ContextMenuStrip { RightToLeft = L.Hebrew ? RightToLeft.Yes : RightToLeft.No, Font = new Font("Segoe UI", 10f), ShowImageMargin = true };
+            mPause = Item(paused ? L.T("המשך לעבוד", "Resume") : L.T("עצור זמנית", "Pause"), delegate { Pause(!paused); });
+            mNotify = Item(L.T("לרדת לבד כשיש עומס", "Drop down when busy"), delegate { notify = !notify; mNotify.Checked = notify; SaveCfg(); }); mNotify.Checked = notify;
+            mStart = Item(L.T("הפעל עם Windows", "Start with Windows"), ToggleStart); mStart.Checked = StartOn();
+            int[] v = { 35, 20, 12 }; string[] t = { L.T("רק עומס גבוה", "High load only"), L.T("רגיל", "Normal"), L.T("גם עומס קל", "Light load too") }; mSens = new ToolStripMenuItem[3]; var when = new ToolStripMenuItem(L.T("מתי להתריע", "When to alert"));
             for (int i = 0; i < 3; i++)
             {
                 int val = v[i], at = i; mSens[i] = Item(t[i], delegate { sens = val; gate.StartAt = val; for (int q = 0; q < 3; q++) mSens[q].Checked = q == at; SaveCfg(); }); mSens[i].Checked = val == sens; when.DropDownItems.Add(mSens[i]);
             }
-            menu.Items.AddRange(new ToolStripItem[] { Item("הצג עכשיו", delegate { Peek(8); }), Item("בדיקת עומס (30 שניות)", LoadTest), mPause, new ToolStripSeparator(), mNotify, when, mStart, new ToolStripSeparator(), Item("סגור לגמרי", Close) });
-            tray.ContextMenuStrip = menu; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Peek(8); }; SetIcon(); tray.Visible = true;
+            var speak = new ToolStripMenuItem(L.Hebrew ? "שפה (Language)" : "Language (שפה)"); string[] codes = { "", "he", "en" }, names = { L.T("לפי Windows", "Same as Windows"), "עברית", "English" };
+            for (int i = 0; i < 3; i++) { string c = codes[i]; var m = Item(names[i], delegate { SetLang(c); }); m.Checked = c == lang; speak.DropDownItems.Add(m); }
+            menu.Items.AddRange(new ToolStripItem[] { Item(L.T("הצג עכשיו", "Show now"), delegate { Peek(8); }), Item(L.T("בדיקת עומס (30 שניות)", "Load test (30 seconds)"), LoadTest), mPause, new ToolStripSeparator(), mNotify, when, speak, mStart, new ToolStripSeparator(), Item(L.T("סגור לגמרי", "Exit"), Close) });
+            tray.ContextMenuStrip = menu;
         }
         void SetIcon()
         {
-            tray.Text = paused ? "FanWidget - מושהה" : "FanWidget - מעבד " + Math.Round(gate.Smooth) + "%, " + View.Word(view.Level); if (iconLevel == view.Level) return; iconLevel = view.Level;
+            tray.Text = paused ? L.T("FanWidget - מושהה", "FanWidget - paused") : L.T("FanWidget - מעבד ", "FanWidget - CPU ") + Math.Round(gate.Smooth) + "%, " + View.Word(view.Level); if (iconLevel == view.Level) return; iconLevel = view.Level;
             using (var bmp = new Bitmap(32, 32))
             {
                 using (var g = Graphics.FromImage(bmp)) Painter.TrayFan(g, view.Level);
@@ -189,8 +206,8 @@ namespace FanWidget
             try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true)) { if (StartOn()) k.DeleteValue(RunName, false); else k.SetValue(RunName, "\"" + Application.ExecutablePath + "\""); } } catch { }
             mStart.Checked = StartOn();
         }
-        void LoadCfg() { try { var p = File.ReadAllText(cfg).Split(new[] { ',' }); int x = int.Parse(p[0]), s = int.Parse(p[2]); notify = p[1] == "1"; if (s == 12 || s == 20 || s == 35) sens = s; if (x > Area.Left && x < Area.Right) cx = x; } catch { } }
-        void SaveCfg() { if (demo) return; try { Directory.CreateDirectory(Path.GetDirectoryName(cfg)); File.WriteAllText(cfg, cx + "," + (notify ? "1" : "0") + "," + sens); } catch { } }
+        void LoadCfg() { try { var p = File.ReadAllText(cfg).Split(new[] { ',' }); int x = int.Parse(p[0]), s = int.Parse(p[2]); notify = p[1] == "1"; if (s == 12 || s == 20 || s == 35) sens = s; if (x > Area.Left && x < Area.Right) cx = x; if (p.Length > 3 && (p[3] == "he" || p[3] == "en")) lang = p[3]; } catch { } }
+        void SaveCfg() { if (demo) return; try { Directory.CreateDirectory(Path.GetDirectoryName(cfg)); File.WriteAllText(cfg, cx + "," + (notify ? "1" : "0") + "," + sens + "," + lang); } catch { } }
         protected override void OnFormClosed(FormClosedEventArgs e) { Hide(); stop = true; wake.Set(); ui.Stop(); anim.Stop(); tray.Visible = false; tray.Dispose(); base.OnFormClosed(e); }
     }
 }

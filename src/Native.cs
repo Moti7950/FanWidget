@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 namespace FanWidget
 {
-    // ---------- קריאת נתונים מ-Windows ----------
+    // ---------- Reading data from Windows ----------
     static class Native
     {
         [DllImport("ntdll.dll")] public static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int ret);
@@ -32,7 +32,7 @@ namespace FanWidget
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
-        // רק חלון פעיל, בלי מסגרת ולא שקוף, שמכסה את כל המסך הראשי נחשב "מסך מלא"
+        // Only an active, borderless, non-transparent window covering the whole primary screen counts as full screen
         public static bool FullScreen(IntPtr self)
         {
             IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero || h == self || h == GetShellWindow()) return false;

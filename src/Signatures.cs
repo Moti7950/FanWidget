@@ -40,12 +40,12 @@ namespace FanWidget
             if (rc == 0) return new Sig(SigState.Valid, Publisher(path));
             if (InCatalog(path)) return new Sig(SigState.Valid, "Microsoft Windows");
             uint u = unchecked((uint)rc);
-            if (u == 0x80096010) return new Sig(SigState.Bad, "");          // הקובץ שונה אחרי החתימה
+            if (u == 0x80096010) return new Sig(SigState.Bad, "");          // the file was changed after signing
             if (u == 0x800B0100 || u == 0x800B0003 || u == 0x800B0001)
             {
                 string store = Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? "C:\\Program Files", "WindowsApps") + "\\";
-                // אפליקציות חנות חתומות כחבילה שלמה ולא כקובץ בודד
-                if (path.StartsWith(store, StringComparison.OrdinalIgnoreCase)) return new Sig(SigState.Valid, "חבילת Microsoft Store");
+                // Store apps are signed as a whole package, not file by file
+                if (path.StartsWith(store, StringComparison.OrdinalIgnoreCase)) return new Sig(SigState.Valid, "Microsoft Store");
             }
             return new Sig(SigState.None, "");
         }
@@ -53,7 +53,7 @@ namespace FanWidget
         static string Publisher(string path)
         {
             try { return new X509Certificate2(X509Certificate.CreateFromSignedFile(path)).GetNameInfo(X509NameType.SimpleName, false); }
-            catch { return "יצרן לא ידוע"; }
+            catch { return ""; }
         }
 
         static int Embedded(string path)

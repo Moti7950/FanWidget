@@ -46,7 +46,7 @@ namespace FanWidget
             prev = now; s.Temp = Temperature(); return s;
         }
 
-        // SystemProcessInformation (x64): עובד לכל התהליכים בלי הרשאות מנהל
+        // SystemProcessInformation (x64): works for every process without administrator rights
         Dictionary<int, P> Processes()
         {
             var d = new Dictionary<int, P>(); IntPtr b = IntPtr.Zero;
@@ -82,7 +82,7 @@ namespace FanWidget
             finally { Native.CloseHandle(h); }
         }
 
-        // תהליכים מוגנים (כמו אנטי-וירוס) לא נפתחים, אבל Windows כן מוסר את מיקום הקובץ שלהם
+        // Protected processes (such as antivirus) cannot be opened, but Windows still reports their file path
         static string KernelPath(int pid)
         {
             const int max = 2048; IntPtr text = Marshal.AllocHGlobal(max), q = Marshal.AllocHGlobal(24);

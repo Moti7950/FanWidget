@@ -14,12 +14,12 @@ using System.Windows.Forms;
 
 namespace FanWidget
 {
-    // ---------- ציור ----------
+    // ---------- Drawing ----------
     public class Row { public string Name; public double Cpu; public Level Level; }
     public class View
     {
         public Level Level; public string Title = "", Reason = ""; public List<string> Pills = new List<string>(); public List<Row> Rows = new List<Row>();
-        public static string Word(Level l) { return l == Level.Expected ? "העומס צפוי" : l == Level.Unsure ? "כדאי לשים לב" : l == Level.Suspicious ? "חשוד" : l == Level.Checking ? "בודק" : l == Level.Paused ? "מושהה" : "הכול רגוע"; }
+        public static string Word(Level l) { return l == Level.Expected ? L.T("העומס צפוי", "Expected load") : l == Level.Unsure ? L.T("כדאי לשים לב", "Worth a look") : l == Level.Suspicious ? L.T("חשוד", "Suspicious") : l == Level.Checking ? L.T("בודק", "Checking") : l == Level.Paused ? L.T("מושהה", "Paused") : L.T("הכול רגוע", "All calm"); }
         public static Color Tint(Level l)
         {
             return l == Level.Suspicious ? Color.FromArgb(255, 107, 107) : l == Level.Unsure ? Color.FromArgb(255, 193, 94) : l == Level.Checking || l == Level.Paused ? Color.FromArgb(142, 160, 190) : Color.FromArgb(94, 214, 168);
@@ -29,15 +29,19 @@ namespace FanWidget
     public class Painter
     {
         public const int W = 372, Pad = 24, FanY = 84, FanR = 56; readonly float S;
-        readonly Font chip, title, text, small; readonly StringFormat center, right, left;
+        readonly Font chip, title, text, small; readonly StringFormat centerRtl, centerLtr, startRtl, startLtr, endLtr;
+        // Text direction follows the interface language
+        StringFormat center { get { return L.Hebrew ? centerRtl : centerLtr; } }
         public Painter(float scale)
         {
             S = scale; string f = "Segoe UI", b = "Segoe UI Semibold";
             chip = new Font(b, 12.5f, FontStyle.Regular, GraphicsUnit.Pixel); title = new Font(b, 19, FontStyle.Regular, GraphicsUnit.Pixel);
             text = new Font(f, 14, FontStyle.Regular, GraphicsUnit.Pixel); small = new Font(f, 13, FontStyle.Regular, GraphicsUnit.Pixel);
-            center = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center };
-            right = new StringFormat(StringFormatFlags.DirectionRightToLeft | StringFormatFlags.NoWrap) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-            left = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
+            centerLtr = new StringFormat { Alignment = StringAlignment.Center };
+            centerRtl = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center };
+            startRtl = new StringFormat(StringFormatFlags.DirectionRightToLeft | StringFormatFlags.NoWrap) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+            startLtr = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+            endLtr = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
         }
         public int Px(double v) { return (int)Math.Ceiling(v * S); }
 
@@ -57,7 +61,7 @@ namespace FanWidget
         }
         static float RowsH(View v) { return v.Rows.Count == 0 ? 0 : 14 + v.Rows.Count * 30; }
 
-        // כל מה שלא זז. נשמר בזיכרון ולא מצויר מחדש בכל פריים.
+        // Everything that does not move. Cached instead of being redrawn every frame.
         public Bitmap Card(View v, double open)
         {
             float h = Height(v, open); var bmp = new Bitmap(Px(W), Px(h), PixelFormat.Format32bppArgb); Color tint = View.Tint(v.Level);
@@ -69,7 +73,7 @@ namespace FanWidget
                 using (var p = Rounded(r.X, r.Y, r.Width, r.Height, 24))
                 {
                     using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.FromArgb(250, 44, 49, 63), Color.FromArgb(250, 24, 27, 36), 90f)) g.FillPath(b, p);
-                    // הילה בצבע המצב מאחורי המאוורר
+                    // Glow in the status colour behind the fan
                     var st = g.Save(); g.SetClip(p); Glow(g, W / 2f, top, 150, Color.FromArgb(70, tint)); g.Restore(st);
                     using (var pen = new Pen(Color.FromArgb(38, 255, 255, 255), 1)) g.DrawPath(pen, p);
                 }
@@ -78,7 +82,7 @@ namespace FanWidget
                 float th = TextH(g, v.Title, title, TextW, center); Text(g, v.Title, title, Color.FromArgb(247, 249, 252), TextL, y, TextW, th + 2, center); y += th + 3;
                 th = TextH(g, v.Reason, text, TextW, center); Text(g, v.Reason, text, Color.FromArgb(186, 193, 208), TextL, y, TextW, th + 2, center); y += th + 12;
                 float total = -8; var ws = new List<float>(); foreach (var s in v.Pills) { float w = g.MeasureString(s, small).Width + 20; ws.Add(w); total += w + 8; }
-                float x = W / 2f + total / 2; for (int i = 0; i < ws.Count; i++) { x -= ws[i]; Pill(g, x, y, ws[i], 26, Color.FromArgb(20, 255, 255, 255)); Text(g, v.Pills[i], small, Color.FromArgb(214, 219, 230), x, y + 4, ws[i], 20, center); x -= 8; }
+                float x = L.Hebrew ? W / 2f + total / 2 : W / 2f - total / 2; for (int i = 0; i < ws.Count; i++) { if (L.Hebrew) x -= ws[i]; Pill(g, x, y, ws[i], 26, Color.FromArgb(20, 255, 255, 255)); Text(g, v.Pills[i], small, Color.FromArgb(214, 219, 230), x, y + 4, ws[i], 20, center); x += L.Hebrew ? -8 : ws[i] + 8; }
                 y += 26;
                 if (open > 0 && v.Rows.Count > 0)
                 {
@@ -86,9 +90,9 @@ namespace FanWidget
                     double max = 1; foreach (var q in v.Rows) max = Math.Max(max, q.Cpu);
                     foreach (var q in v.Rows)
                     {
-                        Color c = View.Tint(q.Level); float full = TextW - 48;
-                        Text(g, q.Name, small, Color.FromArgb(a, 230, 234, 242), TextL + 48, y - 1, full, 20, right); Text(g, Math.Round(q.Cpu) + "%", small, Color.FromArgb(a, 160, 168, 184), TextL, y - 1, 46, 20, left);
-                        Pill(g, TextL + 48, y + 21, full, 3, Color.FromArgb(a * 22 / 255, 255, 255, 255)); float bw = Math.Max(3, (float)(full * q.Cpu / max)); Pill(g, TextL + 48 + full - bw, y + 21, bw, 3, Color.FromArgb(a, c)); y += 30;
+                        Color c = View.Tint(q.Level); float full = TextW - 48, bx = L.Hebrew ? TextL + 48 : TextL, px = L.Hebrew ? TextL : TextL + full;
+                        Text(g, q.Name, small, Color.FromArgb(a, 230, 234, 242), bx, y - 1, full, 20, L.Hebrew ? startRtl : startLtr); Text(g, Math.Round(q.Cpu) + "%", small, Color.FromArgb(a, 160, 168, 184), px + (L.Hebrew ? 0 : 2), y - 1, 46, 20, L.Hebrew ? startLtr : endLtr);
+                        Pill(g, bx, y + 21, full, 3, Color.FromArgb(a * 22 / 255, 255, 255, 255)); float bw = Math.Max(3, (float)(full * q.Cpu / max)); Pill(g, L.Hebrew ? bx + full - bw : bx, y + 21, bw, 3, Color.FromArgb(a, c)); y += 30;
                     }
                     g.Restore(st);
                 }
@@ -97,7 +101,7 @@ namespace FanWidget
             return bmp;
         }
 
-        // המאוורר עצמו, תלוי על מוט מהקצה העליון
+        // The fan itself, hanging on a rod from the top edge
         public void Fan(Graphics g, double angle, double blur, Level level, float dy)
         {
             Color tint = View.Tint(level); float cx = W / 2f, cy = FanY + dy, R = FanR;
@@ -125,7 +129,7 @@ namespace FanWidget
             float k = r / 36; var p = new GraphicsPath(); p.AddBezier(-3 * k, -5 * k, -12 * k, -r * .45f, -11 * k, -r * .86f, 0, -r); p.AddBezier(0, -r, 12 * k, -r * .95f, 17 * k, -r * .58f, 5 * k, -5 * k); p.CloseFigure(); return p;
         }
 
-        // fan: מיקום המאוורר (0 מוסתר, 1 למטה). body: כמה מהכרטיס כבר נפתח
+        // fan: fan position (0 hidden, 1 down). body: how much of the card has opened
         public Bitmap Frame(Bitmap card, double angle, double blur, Level level, double fan, double body)
         {
             var bmp = new Bitmap(card.Width, card.Height, PixelFormat.Format32bppArgb); float off = (float)((fan - 1) * (FanY + FanR + 12));
@@ -147,7 +151,7 @@ namespace FanWidget
             return bmp;
         }
 
-        // הלשונית הקטנה שנשארת בקצה המסך
+        // The small tab that stays at the screen edge
         public const int TabW = 64, TabH = 24;
         public Bitmap Tab(Level level, bool hover)
         {
