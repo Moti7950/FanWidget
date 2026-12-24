@@ -1,6 +1,7 @@
 using System; using FanWidget;
 static class T { static int bad; static void Eq(object a, object b, string n){ if(!a.Equals(b)){bad++;Console.WriteLine("FAIL "+n+": "+a+" != "+b);} }
  static Level D(string n,string p,SigState s,string pub){return Judge.Decide(n,p,new Sig(s,pub),"C:\\Windows").Level;}
+ static bool Heb(string s){foreach(char c in s) if(c>=0x590&&c<=0x5FF) return true; return false;}
  static int Main(){
   Eq(D("ekrn.exe","C:\\Program Files\\ESET\\ekrn.exe",SigState.Valid,"ESET, spol. s r.o."),Level.Expected,"eset");
   Eq(D("ekrn.exe","C:\\x\\ekrn.exe",SigState.Valid,"Evil"),Level.Unsure,"eset fake pub");
@@ -25,4 +26,10 @@ static class T { static int bad; static void Eq(object a, object b, string n){ i
   g.Add(100,2); g.Add(7,2); for(int i=0;i<20;i++) if(g.Add(7,2))starts++; Eq(starts,0,"spike");
   int at=-1; for(int i=0;i<30;i++) if(g.Add(40,2)){starts++; at=i*2;} Eq(starts,1,"one start"); Console.WriteLine("start after s: "+at);
   for(int i=0;i<30;i++) g.Add(5,2); Eq(g.Active,false,"ends");
+  // Both languages: every program gets a text in the chosen language, and the verdict never depends on it
+  string[] all={"ekrn.exe","chrome.exe","svchost.exe","System","tiworker.exe","python.exe","cmd.exe","brightdata.exe","foo.exe"}; SigState[] st={SigState.Pending,SigState.Valid,SigState.None,SigState.Bad,SigState.Unreadable};
+  foreach(var n in all) foreach(var q in st) foreach(var f in new[]{null,"C:\\Windows\\"+n,"C:\\x\\"+n,"C:\\a\\Temp\\"+n}) {
+    L.Use("he"); var h=Judge.Decide(n,f,new Sig(q,""),"C:\\Windows"); L.Use("en"); var e=Judge.Decide(n,f,new Sig(q,""),"C:\\Windows");
+    Eq(h.Level,e.Level,"same verdict "+n+q); Eq(Heb(h.Reason),true,"hebrew "+n+q); Eq(Heb(e.Reason+e.Label),false,"english "+n+q); }
+  foreach(Level l in Enum.GetValues(typeof(Level))) { L.Use("he"); Eq(Heb(View.Word(l)),true,"word he"); L.Use("en"); Eq(Heb(View.Word(l)),false,"word en"); }
   Console.WriteLine(bad==0?"ALL OK":"BAD "+bad); return bad; } }
