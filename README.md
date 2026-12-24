@@ -4,7 +4,7 @@ A small Windows widget that answers one question: **why is my fan running so har
 
 <img src="docs/demo.gif" width="460" alt="A spinning fan drops from the top of the screen and explains which program is loading the CPU">
 
-When the CPU stays busy, a fan drops from the top edge of the screen, names the program behind the load, and says whether it is expected. Then it folds back into a small arrow. The interface is in Hebrew.
+When the CPU stays busy, a fan drops from the top edge of the screen, names the program behind the load, and says whether it is expected. Then it folds back into a small arrow. The interface is in English and Hebrew: it follows the Windows display language, and you can switch in the menu.
 
 [עברית](#עברית)
 
@@ -20,7 +20,7 @@ When the CPU stays busy, a fan drops from the top edge of the screen, names the 
 
 Download `FanWidget-Setup.exe` from the Releases page and run it. It installs for the current user and does not need administrator rights. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
-Right-click the arrow for the menu: a 30-second load test, pause, alert sensitivity, start with Windows, and exit.
+Right-click the arrow for the menu: a 30-second load test, pause, alert sensitivity, language, start with Windows, and exit.
 
 ## Build
 
@@ -58,6 +58,8 @@ It makes no network connections of its own, and it never closes other programs.
 - **אדום:** חשוד. קובץ ששונה, התחזות לרכיב Windows, או תוכנה לא רצויה.
 
 **התקנה:** הורידו את `FanWidget-Setup.exe` מעמוד ה-Releases והפעילו. לא נדרשות הרשאות מנהל. הקובץ לא חתום, ולכן Windows עלול להציג אזהרה.
+
+**שפה:** התוכנה נפתחת בשפה של Windows, ואפשר להחליף בין עברית לאנגלית בלחיצה ימנית על החץ.
 
 **חשוב לדעת:** התוכנה לא מודדת את מהירות המאוורר עצמו אלא מסיקה מהעומס, והיא לא תחליף לאנטי-וירוס.
 
